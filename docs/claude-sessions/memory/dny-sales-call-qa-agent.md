@@ -1,0 +1,277 @@
+---
+name: dny-sales-call-qa-agent
+description: "DNY Hospitality's Sales Call QA Agent: goals, source docs, stack, decisions made and still open (as of 2026-10-19)"
+metadata:
+  node_type: memory
+  type: project
+  originSessionId: 58a747c6-59b0-4a98-8ca3-474d4ba6ecce
+  modified: 2026-11-02T13:26:04.384Z
+---
+
+DNY Hospitality (restaurant consulting, dnyhospitality.com) is building an AI app. It scores sales calls from transcripts and sends each person a QA report every day.
+
+- **Who's involved.** The person chatting is on DNY's zoho@dnyhospitality.com Claude account, which displays as "Yash". They refer to "Yash sir" (Yash Dalwani wrote the brief), who signs off decisions. Don't assume the person chatting is Yash.
+- **Two streams:**
+  - First calls: First Calls Executives on the phone, recorded by Callyzer (about 10–15 people × 25–30 calls a day).
+  - Vision calls (VCs): Lead Consultants on video, recorded by tl;dv.
+- **Source docs** are in `~/Downloads/DNY Trnascript Docs/`:
+  - First Call Sheet (FC-01) and Vision Call Sheet (LC-01)
+  - Service Master (Sales Engine) xlsx, 9 tabs
+  - "Sales Call QA Agent - Brief for the Tech Team.pdf": scorecards and weights, 0/5/10 scoring, Green/Amber/Red bands, hard fails, the 8 am report and guardrails
+- **Tech plan doc:** https://claude.ai/code/artifact/a95fd8dc-b9b9-45b6-a3d9-25fcdcfd720d
+
+**Decisions (2026-10-19):**
+- **Call sheets:** score against every question in the current PDFs (FC-01 has 11, LC-01 has 13). DNY will edit the PDFs later, so the app needs versioned uploads on an admin page.
+- **CRM:** there isn't one yet. Lead records live in the app (Supabase); a CRM sync can come later.
+- **Builder:** Claude Code builds the app together with the user.
+- **Scoring:** runs on the existing Claude Max 5x account through a nightly Claude Code routine at 01:00 and 04:00 IST. No Anthropic API key, because DNY doesn't want to buy one and volume is low for now. Move to the API only if the pilot fails the gate of at least 98% of calls scored before 06:00. The Vercel app must never use the Max login, since the consumer terms forbid scripted use.
+- **Retention:** 10 days for recordings and transcripts, as a working assumption only. The user explicitly asked to remember this must be confirmed with Yash sir later. Scores, evidence quotes and capture fields are kept regardless.
+- **Speech-to-text:** pick the vendor by testing on real calls (Sarvam, Deepgram, ElevenLabs). tl;dv's import API may work for free.
+
+- **GitHub:** every commit is pushed to two private repos named `dny-call-qa`. The main copy is under the DNY account `TechDNYsanchay`, a personal account that Vercel and the scoring routine connect to. An identical copy is under `tariquescript`, which is the account logged in on this machine (git identity: Tarique Shaikh). TechDNYsanchay must invite tariquescript as a collaborator. The user said not to use collaborator invites. Instead, each account has its own SSH key:
+  - DNY: remote `dny` → `git@github-dny:TechDNYsanchay/dny-call-qa.git`, key `~/.ssh/id_ed25519_dny`
+  - personal: remote `personal` → `git@github.com:tariquescript/dny-call-qa.git`, key `~/.ssh/id_ed25519`
+  - Push to each remote separately. Commit author: Tarique Shaikh <tariquescript@gmail.com>.
+- **Project folder:** `~/Documents/DNY Sales Agent`, created 2026-10-21. As of 2026-10-21 both GitHub repos exist and both have the first commit (45575f7).
+
+- **Build status (2026-10-21):** skeleton committed as 9575c98 and pushed to both repos. It uses Next.js 16.4 with cacheComponents, Tailwind 4, Vitest, a Supabase migration (verified on PGlite) and screens running on sample data. Next steps: Supabase connection, Callyzer/tl;dv ingestion, and the speech-to-text test.
+- **Supabase (CURRENT, since 2026-11-26):** Sales QA lives in schema `qa` of the shared project **dny-agents** (ref `iaxjxefipmdumfukttvv`), which it shares with Call to Action (schema `public`; never touch it).
+  - Clients use `db: { schema: "qa" }`, and every migration starts with `set search_path = qa, extensions;`.
+  - Call to Action's migrations need an empty `*_cta_*` placeholder here before a `db push`.
+  - The old project `dny-call-qa` (jlqppprkvlwhtbvhgiik) was deleted that day. See README → Database. The notes below about the old project are history.
+- **Supabase (history):**
+  - The app's project is `dny-call-qa`, ref `jlqppprkvlwhtbvhgiik`, in the Mumbai region (ap-south-1). It's under the tech@dnyhospitality.com organisation, which is on the Pro plan and adds about $10/month in compute for this project.
+  - It was linked on 2026-10-21; the initial migration is applied and live access rules were verified.
+  - Keys and the generated webhook and cron secrets are only in `.env.local`. Never print them.
+  - The same organisation holds `dny-erp-staging` and `dny-erp-dev`, which are a separate ERP. Never touch them.
+- **Screens on Supabase (2026-10-21, commit 5998de1):**
+  - The screens read from Supabase server-side with the secret key.
+  - Sample data was loaded with `npm run db:sample`; `-- --remove` deletes it.
+  - Login added (commit 7c4c820):
+    - one-time email links; sign-ups closed; only people on the list can sign in (`npm run people -- add`)
+    - screens read as the signed-in user, so RLS applies
+    - sample people have logins (`people -- test-link`)
+    - auth URLs point at http://localhost:3100 for now and need the Vercel URL added at deploy
+    - tech@dnyhospitality.com was added as admin "DNY Tech" on 2026-10-21; a real email-link sign-in worked
+    - Supabase's built-in email reaches only Supabase org members, so the team needs custom SMTP (Resend or Zoho ZeptoMail) before their links arrive
+- **Vercel (2026-10-21):**
+  - CLI 65.0.0 is installed at ~/.local/bin and logged in as `tech-5297`; the team is `tech-dny` ("TechDNY", Pro plan).
+  - The Vercel Claude Code plugin (vercel@claude-plugins-official) is installed at user scope.
+  - Its MCP server `plugin:vercel:vercel` (https://mcp.vercel.com) needs OAuth via `/mcp` in an interactive `claude` terminal.
+  - **Deployed (2026-10-21):** live at https://dny-call-qa.vercel.app (project tech-dny/dny-call-qa, region bom1), deployed via `vercel deploy --prod --scope tech-dny`.
+    - Git auto-deploys are not connected yet.
+    - Vercel production env vars are set; secrets are stored as sensitive.
+    - Supabase site_url is the production URL, and the redirect URLs cover production plus localhost:3100.
+    - Fixed a Date.now-during-prerender error by adding `await io()` in supabaseUser() (commit d23f61d).
+    - Google sign-in added (commit 0dc4ab4):
+      - Google Cloud OAuth client is "Internal" to dnyhospitality.com (the user set it up).
+      - The client ID and secret live only in `.env.local`; they reach Supabase via `config push` with env substitution.
+      - `GOOGLE_SIGN_IN=on` is set locally and in Vercel.
+      - `/auth/callback` signs out anyone not active on the team list.
+      - The user signed in with Google as tech@ on production on 2026-10-21 and it worked: the identity linked to the existing login.
+- **Callyzer ingest (commit 50e9e48, deployed 2026-10-21):**
+  - The call-history API is the only source of stored calls, matched by Callyzer's `uniqueId`. The job `/api/cron/callyzer-sync` runs every 15 min from 08:30 to 23:30 IST; `sweep` runs at 00:30 IST. Both copy recordings into the private "recordings" bucket.
+  - The webhook only validates and logs. A fuzzy webhook/API match was dropped because it merged separate 0-second redials.
+  - Free route: Callyzer's "API & Webhook Sandbox" (`CALLYZER_API_BASE=https://sandbox.api.callyzer.co`, set locally and on Vercel) returns DNY's REAL calls, but only for a locked window of about 20 Oct to 4 Nov 2026. The production host (api1.callyzer.co) answers 429 without the paid API add-on (~₹150/number/month). The user should ask Callyzer's relationship manager for a trial before 4 Nov.
+  - Executives are matched via `people.callyzer_phone` (E.164 format). Email is optional since commit 4a089af, so a person can be tracked by phone alone (no sign-in, no 8 am email).
+  - On 2026-10-21 all 14 Callyzer phones were added as executives, then 13 were deactivated at the user's request: "first lets see how the app works". Only "Support" (+919322540272) is active. It is used mainly by one person, whose name and email aren't known yet. The other 13 are mostly department/chef lines; the user will re-enable them later with `people -- add`.
+  - Sample data was removed on 2026-10-21; the app now shows only real calls.
+- **Transcription (commit 8b3292f, deployed 2026-10-26):**
+  - The pipeline is built but idle until the user creates free accounts and saves keys with `bash scripts/save-key.sh NAME…` in the Terminal panel. That prompt needs a real TTY; `!` commands can't use it.
+  - Calls are transcribed only for active team members.
+  - Connectors: Deepgram nova-3 multi, ElevenLabs scribe_v2, Sarvam saaras:v4 batch in codemix mode. Connector code is untested against the live APIs until the keys exist.
+  - `npm run stt:compare` writes the side-by-side `stt-compare/` page. The user picks a service there, then the app needs `TRANSCRIBE_PROVIDER` plus that service's key on Vercel.
+  - Free credit (October 2026): Deepgram $200 with no card; ElevenLabs about 4.5 h a month; Sarvam ₹100 (cut from ₹1,000 in May 2026).
+  - Recordings are mono MP3 at 22 kHz and 32 kbps, so the service must separate the two speakers.
+  - **tl;dv** wasn't set up as of 2026-10-26, but the connection is built and deployed (commit 00f3b3b).
+    - The webhook is `/api/webhooks/tldv?secret=…`. Webhooks can be set at organisation level, and TranscriptReady embeds the transcript.
+    - The API needs a paid seat (Pro, Business or Enterprise) for the meeting's organiser. Base URL `https://pasta.tldv.io/v1alpha1`, header `x-api-key`.
+    - A nightly `tldv-sync` runs at 00:50 IST.
+    - Consultants are matched by `people.tldv_email`; invitees outside dnyhospitality.com are the client.
+    - Still to do: a scoring guide for vision calls (LC-01).
+    - Interim plan, chosen by the user on 2026-10-26 and then postponed ("lets do this later"):
+      - tl;dv free, plus an "Add a vision call" upload page in the app.
+      - First, the user records one call and puts the tl;dv export in `imports/`, which is ignored by git and Vercel.
+      - Build the page around whatever format the free plan actually exports.
+      - The free plan has no API or webhooks, allows downloads only within 4 weeks, and keeps data for 3 months.
+      - Fireflies' free plan has an API but only 400 minutes of storage. The user didn't choose it.
+  - The webhook URL including the secret was shown only in a terminal tab. Don't read that tab back.
+- **Port 3000** on this machine belongs to the user's hermes-agent WhatsApp bridge. Run the dev server on 3100 and never touch that process.
+- **Local `next build` breaks `next dev` (found 2026-10-26).** Its leftover `.next/` sends `next dev` (Next 16.4, Turbopack) into a full-page reload loop. Run `rm -rf .next` after any local build.
+- **UI checks need a sign-in.** Add a temporary admin `qa-check@sample.invalid` (`people -- add`, then `people -- test-link`), sign in on localhost:3100, then delete the person row and the login. The scratchpad `cleanup.mts` does the deleting.
+- **The hidden browser pane** can hang screenshots and page reads. A fresh tab helps; reading the page with JS works best.
+- **Automatic pipeline (2026-10-26):**
+  - **Transcription** is live on Vercel (`TRANSCRIBE_PROVIDER=deepgram`), via `/api/cron/transcribe[?limit=N]` every 15 minutes.
+  - **Scoring API:** `/api/scoring/{guide,next,save?callId&dryRun=1,skip?callId}` with Bearer `SCORING_TOKEN`. Shared code is in `src/lib/scoring/pipeline.ts`.
+  - **Routine "DNY nightly call scoring"** (`trig_01A1dd3CEF1v7ZSmuLbADGfV`, Yash's Max account): Sonnet 5.5, no repo, cron `30 19,22 * * *` (01:00 and 04:00 IST).
+    - **Enabled on 2026-10-26 with MAX_CALLS = 25**, in the cloud environment "DNY scoring" (`env_01HK4c9564fQjysvgZ9ywAk3`). That environment allows only dny-call-qa.vercel.app and has `SCORING_TOKEN` set. The "Default" environment blocks the domain.
+    - Tested twice. Run 1 correctly skipped a vendor call (223ead40). Run 2 scored 272701e4 at 45 Red, with a real fee quote.
+    - After those runs, the guide now says: `tomorrow` = one behaviour; `vcDateTime` stays null unless a meeting was fixed.
+    - Debug with RemoteTrigger `list_runs` / `get_run_log`.
+  - **Emails:** `build-reports` at 06:00 IST, `send-reports` at 08:00 IST (`?day=`, `?preview=1`, `?limit=N`).
+    - Sent by Gmail SMTP from tech@. `SMTP_PASSWORD` is a Google app password, saved via the save-key tab. `REPORTS_TO=tech@` while testing.
+    - The `report_sends` table prevents double sends.
+- **Built and deployed on 2026-10-26 (commit 6c0181b):**
+  - **Founders' score reviews** on the call page: agree, or correct areas and hard fails with a note. The `ai_*` columns keep the AI's original, and the Scorecards page shows calibration.
+  - **A Leads page.**
+  - **Alerts to tech@**, from `src/lib/alerts.ts` and the `alert_log` table: once per kind of alert every 6 hours.
+  - **Testing reviews:** a test admin that reviews a call leaves `overridden_by` pointing at the temporary person. Clear the review columns before deleting that person.
+- **Roll-ups (commit 83c81c2):**
+  - The `/rollups` page has Week and Month views.
+  - The `send-rollups` job runs at 08:15 IST: the weekly roll-up on Mondays, the monthly one on the 1st. It accepts `?week=`, `?month=`, `?preview=1` and `?limit=N`.
+  - `report_sends` keys are `week:<id>` and `month:<id>`.
+- **Call sheet versions (commit cc49ddc):**
+  - The `/sheets` page uploads a PDF; unpdf and `parseSheetText` turn it into a draft for an editor, and publishing creates the next version in `reference_versions.questions`.
+  - Scoring uses the latest version (`activeSheet`) and records its id in `call_scores.reference_version_ids`.
+  - Version 1 is the October 2026 sheets, with PDFs in the "references" bucket at `sheets/<stream>/v1-original.pdf`.
+  - Test versions must be deleted afterwards, together with their uploaded PDF.
+- **Team members, search, lead status, funnel, disputes (commit e3af4e1, deployed 2026-10-26):**
+  - `/team-members`: founders add, edit and pause people.
+  - Report delivery is the `app_settings` row `reports_test_inbox`; with no row, the `REPORTS_TO` env decides. Live mode sends to each person.
+  - As of 2026-10-26 no row exists, so reports still go to tech@. Switching to live is the user's call, after the real team is added.
+  - Search is in the header. Leads have status, stage, owner, value and notes at `/leads/[id]`.
+  - Roll-ups show a funnel: each lead counts once, at the furthest stage it reached.
+  - Executives dispute their own scores. Reviewers get an email, and a founder's review resolves the dispute.
+  - **Testing an executive flow:** scratchpad `fixture.mts setup|cleanup` makes a temporary call and lead owned by the qa-check person (`source_id` qa-check-temporary), and deletes them again.
+- **Follow-ups, examples, transcript search (commit ebe9d74, deployed 2026-10-27):**
+  - `/follow-ups` (`src/lib/follow-ups.ts`) lists four things:
+    - missed or rejected calls not returned (cleared by any outgoing call or connected call; numbers saved as "Junk" are skipped; a 7-day window)
+    - promised call-backs
+    - upcoming meetings
+    - hot or warm leads with no meeting (14 days)
+  - The page reads with the admin client, then filters to the viewer. "Mark handled" sets `calls.missed_resolved_at`.
+  - The `missed-calls` cron (`0 4-15 * * *` UTC) emails each executive their missed calls waiting over 2 hours, once each (`calls.missed_alerted_at`). It goes to the test inbox while testing.
+  - Capture now has `vcDate` and `callBack`. `checkAndSave` requires both on new results; older results fall back to `dateFromText(vcDateTime)`.
+  - `/examples`: founders pin moments into `call_examples`; clips are signed URLs with `#t=start,end`. The call of the week (`bestCall`: best non-Red call) is shared at `/examples/call/[id]`; any other call returns 404 for executives. `teamNames()` gives everyone's names.
+  - Search covers `transcript_segments` (pg_trgm index). `/calls/[id]?t=SEC` cues the recording and highlights that line.
+  - Migrations are applied with `npx supabase db push --linked --yes`, then `npm run db:types`.
+  - The scratchpad `fixture2.mts setup|cleanup` makes a temporary missed call for UI checks.
+- **Premium UI pass (2026-10-27, commits 72cdfec to 974278a):** every page now uses one visual language, requested by the user page by page.
+  - Shared parts in `src/components/ui.tsx`: `ScoreFigure` and `ScoreMeter` (coloured score with a bar, with gaps at 60 and 80), `StatusLabel` (band shape plus word), `LevelStatus` and `LevelPoints`, `Avatar`, `QualityPill`, `CalendarIcon`.
+  - Text uses the `*-ink` colour tokens (good, warning, critical), which are readable in both light and dark mode.
+  - Status colours only ever appear with a shape.
+  - New UI is checked at 1366 px and 375 px wide, in both themes, with the temporary-admin pattern.
+- **Install, downloads, coaching focus, pickup and response time (commit b5897fc, deployed 2026-10-27):**
+  - **Install:** `app/manifest.ts` and `public/icons/*`. `/manifest.webmanifest` is a public path. `InstallApp` sits in the header.
+  - **Downloads:** `/api/export/{leads,calls,follow-ups}` return CSV with a BOM through `src/lib/csv.ts`. Phone numbers drop "+91" so Excel doesn't read them as formulas.
+  - **Coaching focus:** the `coaching_focus` table, one active row per person. `src/lib/coaching.ts` counts a question as asked when it's covered or partly covered, and an area as hit only when Met. The person page has a card plus `focus-actions`; the Team page shows a line; the 8 am email has a `FocusLine`. As of 2026-10-27 no real focus is set.
+  - **Pickup and response time:** `src/lib/call-patterns.ts`. Roll-ups shows pickup by hour and the response to missed calls, using calls up to 3 days past the period's end.
+- **Real call volume (Callyzer API, all 14 phones, 20–27 Oct 2026):** 141 calls, all from Support (132) and Finance (9); 26 were over 2 min, so about 3–4 calls a night need scoring. The brief's "10–15 people × 25–30 calls" doesn't match reality, and the user corrected me when I used it. Size capacity and costs from real Callyzer data. Nightly scoring capacity (50) is ample.
+- **Supabase blips:** on 2026-10-27 the database twice returned a one-off "Internal server error" on reads; it was fine on retry. If it recurs, look at Supabase's API logs and connection limits.
+- **Logo and icons (commit 010bb6a, 2026-10-27):**
+  - The "dny" comes from dnyhospitality.com's logo.svg, with SALES AGENT in place of HOSPITALITY. The user chose that layout and a white "d" on red for the icons.
+  - Shapes live in `src/lib/brand.ts`; the `<Logo small?>` component is in `src/components/logo.tsx`; the colour token is `--logo-ink`.
+  - After any logo change, run `npx tsx scripts/brand-icons.mts` to regenerate favicon.ico, icon.svg, apple-icon.png and public/icons/*.
+- **Vision-call scoring (commit 2988da1, 2026-10-27):**
+  - The guide is `scoring/vision-call-guide.md`, served at `/api/scoring/guide?stream=vision_call`.
+  - `next` hands out both streams; a VC's package includes `call.lead.firstCallNotes`.
+  - Code caps the levels at the brief's talk limits (see `compute.ts`), and topic tags are applied to segments in `checkAndSave`.
+  - The routine prompt was updated the same day to read both guides.
+  - Tested end to end with the scratchpad `fixture-vc.mts setup|cleanup`.
+  - The same work fixed the `people!calls_person_id_fkey` embed in `loadCall`; without it, every scoring call would have failed after the missed-calls migration added a second FK to people.
+- **Scoring upgrades (commit 83e9a78, 2026-10-28):**
+  - Every package has `resultFormat` (a JSON Schema built from `CallSubmitSchema`, plus an example) and `calibration` (from `src/lib/scoring/calibration.ts`).
+  - Second opinions (`second-opinion.ts`): Red calls, or calls within 5 points of a band line, at least 60 minutes after the first score and within 3 days, get scored again via `next?second=1` and `save?second=1`. They are stored in `call_scores.second_opinion`. A gap over 10 points, or a hard fail only one score has, flags the call on the call page, the Team page and the founders' email, until a founder reviews it.
+  - The routine prompt has a step 3 for second opinions, at most 10 a run.
+  - Better Hinglish transcripts: skipped (the user decided on 2026-10-28). Deepgram already gets `DNY_TERMS` as keyterms (its guidance is 20–50), and only about 3 numbers were misheard in 19 calls. Revisit only if misheard numbers start leaving capture fields empty often; the next step then would be testing Sarvam on a few real calls.
+- **Consent, WhatsApp, briefs (commit 5a96143, 2026-10-28):**
+  - **Consent:** shown on the call page, Team page, reports and the team email. As of 28 Oct, 0 of 19 scored first calls told the client the call is recorded. Whether the line is mandatory is Yash sir's call; if it is, add it to the Opening score.
+  - **WhatsApp:** `src/lib/whatsapp.ts` builds wa.me links; missed-call messages carry no name, because the saved contact names are labels.
+  - **Briefs:** the page is `/leads/[id]/brief`, built by `src/lib/briefing.ts`. On a meeting day the 8 am job emails the lead owner if they're a consultant, otherwise every consultant. `getBriefing` reads with the admin client for founders and consultants, since consultants can't see the lead before their first call with it.
+  - **Testing:** a scored first call with a meeting today can be built from sample data with a temporary script in the project root (it needs the project's imports). Delete it before committing.
+- **Vercel for DNY (set 2026-11-02):**
+  - Always pass `--global-config ~/.local/share/vercel-dny` on every vercel command. That folder holds the DNY login only (tech-5297, scope tech-dny).
+  - The default CLI login is shared by every session and is used for Tarique's personal projects (tariquescript). Other sessions switched it at 1:34 pm on 2 Nov.
+  - The user's instruction: this session uses only DNY Vercel. Never run `vercel logout` or `vercel login` against the DNY folder, and never touch the default login.
+  - Check with `vercel whoami --global-config ~/.local/share/vercel-dny` before deploying.
+- **Meeting recap / call to action: REMOVED (2026-11-03, the user's request: "completely remove call to action, we will create it separately").**
+  - Built in commit 0593198 and live for a day. It was then reverted in full: the code, the `send-recaps` cron, `next?stream=vision_call`, and the guide's "Meeting recap" section.
+  - The `meeting_actions` table was dropped by migration `20261103060000_drop_meeting_actions.sql`. The create migration stays because the remote migration history has it. The table had 0 rows.
+  - The routine `trig_01KtngjzGCYo5kkfmhEzZ5ug` ("DNY vision-call recaps (daytime)") is disabled. It can't be deleted via the API; the user deletes it at claude.ai/code/routines.
+  - Don't re-add recap or next-step features to this app unless asked; the user is building them separately.
+  - The same turn showed the laptop can be very overloaded (load around 40, under 700 MB free). typecheck and lint then take 10+ minutes, so run long checks in the background.
+- **Meeting recording and routing plan (agreed with the user 2026-11-05; nothing built yet, the user said plan only):**
+  - **One tl;dv account shared by both apps:** tech@dnyhospitality.com for now, perhaps meetings@ later. The user is moving it to a paid plan. Both apps already use the same TLDV_API_KEY, which can see tech@'s 31 Oct test meeting and one 2024 meeting organised by akshay@.
+  - **Employees** sign in to the apps with name@dnyhospitality.com and book meetings there. The app creates the Google Calendar event with tech@ as organiser and the employee and client as guests, and makes the Meet Open.
+  - **Recording:** tl;dv's cloud bot joins via tech@'s auto-record, set to external meetings only. No extension, no shared password.
+  - **Routing:** the call-to-action app (~/Documents/dny-call-to-action, Supabase iaxjxefipmdumfukttvv) already classifies meetings as client, sales, internal or other, using its client list, an AI routine and a review queue. It is to be the single sorter, matching each booking by the Meet conference id; sales meetings are handed to Sales QA.
+  - **The gap:** Sales QA today ingests every external tl;dv meeting as a vision call.
+  - **Roles proposed:** Employee (own meetings only), Manager (sales manager and founders; sees all and decides Sales or Client), Admin (tech@ plus a backup). The user will confirm the roles, the backup admin and meetings@ later.
+  - **Open questions for tl;dv:** whether one account can record overlapping meetings, and plan features.
+- **Meeting booking (built 2026-11-05, Sales QA only; the call-to-action app was left untouched because it is under active development elsewhere):**
+  - **Pages:** `/meetings` (list, cancel, the admin's "Connect Google Calendar") and `/meetings/new` (booking form). There is a "Meetings" item in the Daily nav.
+  - **Tables:** `meeting_bookings` (meet_code is unique) and `google_connection` (one row, a refresh token, readable only with the secret key).
+  - **Code:**
+    - `src/lib/booking.ts`: pure form check, event body, title "Vision call: <client> × DNY Hospitality", WhatsApp text.
+    - `src/lib/google.ts`: OAuth and Calendar insert/delete.
+    - Routes `/api/google/connect` and `/api/google/callback` (admin role only; state cookie).
+  - **Env:** `GOOGLE_CALENDAR_CLIENT_ID` and `GOOGLE_CALENDAR_CLIENT_SECRET` (kept separate from the existing GOOGLE_CLIENT_ID/SECRET, which are for Supabase Google sign-in), plus optional `RECORDING_ACCOUNT_EMAIL` (default tech@).
+  - **tl;dv intake gate (`storeTldvMeeting`):** a new meeting becomes a vision call only if its meetCode (extraProperties.conferenceId) matches a booking, its title has "vision call", or the client email is a lead with first_call_capture.vcDate within ±3 days. Otherwise it returns `not_sales` and stores nothing. Existing calls behave as before.
+  - **Webhook:** fetches the full meeting when the payload has no meetCode or invitees.
+  - **Tested locally:** the three cases, and the form's error path with placeholder keys.
+  - **User still has to:** create the Google OAuth client and add the two env vars, then tech@ clicks Connect.
+- **Session resumes wipe the scratchpad.** Recreate `cleanup.mts` and `fixture-vc.mts`; they're in the transcript. Port 3100 may be taken by the user's Celeb-Detials react app; the dev server then picks another port, and the test link must be rewritten to that port.
+- **tl;dv trial (2026-10-27):**
+  - The user started a 7-day paid trial with a card; it ends about 3 Nov.
+  - `TLDV_API_KEY` is saved in `.env.local` and the connection works.
+  - Adding it to the Vercel env was blocked by the safety classifier, so the user must add it themselves; redeploy afterwards.
+  - Still open: the webhook (the user sets it with the secret from `.env.local`), the consultants' `tldv_email`s, and a real VC with an outside invitee.
+- **Still to build:** noise measurement and a custom domain.
+- **Retention deletion is deferred** (the user, 2026-10-26: "we will do later after confirming with yash sir").
+  - Calls carry `delete_media_after` (call date plus 10 days), but nothing deletes recordings or transcripts yet.
+  - Build the deletion job only after Yash sir confirms the period. The job's design: remove the stored recording and transcript_segments, and keep scores and quotes.
+- **Scoring by hand (2026-10-26):** `npm run transcribe -- <id> --provider deepgram`, then `npm run score -- next --call <id>`, then Claude writes the result JSON, then `npm run score -- save <id> <file>`.
+  - Scored so far: c3f8c27e at 45 Red (fee quoted) and 8af71d04 at 72.5 Amber.
+  - On 22 Oct the Support phone was answered by Nikita, who said she's a co-founder.
+
+**Still open:** the case-study list, sales targets, what sends the daily cadence email, whether a declined recording is deleted immediately, the consent line, camera-on, the GitHub repo/org, and whether Vercel is on Pro.
+
+**Why:** the user is planning in detail before any code is written.
+
+**How to apply:**
+- Frontend: Tailwind CSS. Backend: a JS/TS framework.
+- Build on Next.js on Vercel (Functions + Cron) plus Supabase (Postgres, Storage, Auth with RLS, Queues). No AWS, no Redis.
+- Follow the brief's scorecards exactly rather than inventing weights.
+- **Team added (2026-11-13), by email, roles chosen from what each person does:**
+  - manager: Aayush Negandhi (Sales Manager) and Sanchay Goel (Founder's Office).
+  - executive: Kinjal Soni (Sales) and Yash Pandey (Outbound & BD, yashpandey@).
+  - consultant: Chef Shishir, Ashwini Bhambhani, Prisha Thakkar, Muhammed Ansari, Keyur Patel, Amal Patel, Nilima Giri.
+  - The old inactive phone-only rows "Ashwini Bhambhani" and "Shishir More" were left separate and switched off. Merging them (`add` with both --email and --callyzer-phone) reactivates phone tracking and transcribes their backlog, so test one first.
+  - Once reports go live, meeting briefs for leads without an owner go to every consultant.
+  - The 13 Nov test vision call (9c1533dd, 30 Red) had Yash sir playing the consultant and Tarique the client. It is filed under Tarique because he booked it. tl;dv's webhook didn't deliver it; I ran `/api/cron/tldv-sync` by hand.
+- **One daily email (commit 3024e55, 2026-11-17).** The user asked for a single email a day to Yash sir and Nikita ma'am "with proper explaining", and said "send short email on no-call days".
+  - **Setting:** `app_settings.daily_email_to` holds a JSON list of addresses, changed under Team members → "Where reports go" → "One daily email". While it's set, the per-person reports, summaries, briefs, roll-up emails, missed-call alerts and dispute emails all stop.
+  - **Code:** `src/lib/email/daily-email.ts` (pure) and `sendDailyEmail` in `report-jobs.ts`.
+  - **What it contains:**
+    - "Yesterday in 30 seconds"
+    - phone calls (one coaching line per person, at most 2 calls to listen to)
+    - Google Meet meetings
+    - "Needs you today" (missed calls, call-backs, leads to book, disputes, second-opinion disagreements)
+    - today's meetings (app bookings plus first-call dates)
+    - the weekly roll-up on Mondays and the monthly one on the 1st
+    - a score key and a data check (Callyzer or tl;dv job alerts in the last 26 h)
+  - **Sending:** all recipients go on one To line, once a day; `report_sends` uses kind team, key daily.
+  - **Status:** the user deployed it on 2026-11-17. Two test copies (12 Nov and 13 Nov) went to tech@. On 2026-11-17, at the user's request, it was switched to yash@, nikita@ and tech@; the first send is 18 Nov at 8 am. Dropping tech@ was a mistake the user corrected: when adding recipients, keep the existing ones unless told to remove them.
+- **Meetings scored minutes after they end (commit e8057c7, 2026-11-17), copying the call-to-action app (its commit d1be856):**
+  - **Starting the routine:** `src/lib/routine.ts` calls `startScoringRoutine` through the routine's API trigger, using `SCORING_ROUTINE_FIRE_URL` and `SCORING_ROUTINE_FIRE_TOKEN` with the header anthropic-beta experimental-cc-routine-2026-04-01.
+  - **At most one start a minute,** coalesced through the `app_settings` row `scoring_routine_started` (its updated_at).
+  - **When it fires:** `storeTldvMeeting` calls it after saving a sales meeting's transcript.
+  - **New cron `tldv-recent`** every 10 minutes from 08:30 to 23:30 IST: 6-hour window, page 1. Transcripts are fetched lazily, only for sales meetings that need one.
+  - **Queue order:** `nextReadyCallId` scores meetings before phone calls.
+  - **Live since 2026-11-17.** The user created the API trigger (its token was created 05:57 UTC), added both variables as Secrets in Production, and deployed. `tldv-recent` was checked on production.
+  - **Proven end to end on 2026-11-18** with the test "Vision call: Tarique × DNY Hospitality" (call 49b338e3):
+    - The meeting ended about 15:14:40 IST. The 15:20 `tldv-recent` stored it and fired the routine at 15:20:08.
+    - It was scored at 15:20:50 (10 Red, proposal without a date): about 6 minutes from the end of the meeting to a score in the app.
+  - **Nightly runs take about 20 seconds** when nothing is ready.
+  - **The user decided** to keep the 10-minute check (it uses no Claude tokens) rather than checking only around booked meetings.
+- **Manav switched on (2026-11-18, the user's request).** He is phone +917021319998, executive, no email.
+  - **His calls, 20 Oct to 12 Nov:** 373 in all. 47 are over 2 minutes; 31 of those have recordings, 16 don't.
+  - **Test transcription** of fc7a2e1f (Deepgram, 6 s) worked, but it was a supplier quotation call (batata vada, cold-van MOQ), not a sales call.
+  - **Open question:** Manav may be procurement or operations, not sales. If so, switch him off again.
+- **Add an existing meeting (commits 14775b4 and the follow-up, 2026-11-19).** It lives at `/meetings/existing`, linked from the Meetings page.
+  - **What it does:** for a sales meeting set up on someone's own calendar. It registers a booking and puts a copy on tech@'s calendar (`addExistingMeeting` in google.ts). The copy carries the existing Meet as its video call, or only the link in the location if Google refuses, and nobody is emailed.
+  - **How the app tells it apart:** no new column. The booking's `calendar_event_id` is stored as `existing:<eventId>` (`isExistingMeeting` and `calendarIdOf` in booking.ts). Removing one deletes only the copy, quietly, and no "Send link" button is shown.
+  - **Why no column:** the `existing` migration was dropped because `npx supabase` couldn't download its binary on this machine (it hung in both the sandbox and the user's terminal). The terminal Run button also pasted the command twice.
+  - **Client email** is optional; when given, the client is a silent guest so tl;dv sees an outside participant.
+  - **Intake change:** a booking matched by Meet code is taken even when tl;dv lists no outside guest.
+  - **Jinal's meeting** (arj-csyw-exe, 19 Nov 4 pm, host Nikita) was registered by hand first; the form reuses that row.

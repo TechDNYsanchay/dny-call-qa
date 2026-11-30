@@ -1,0 +1,3 @@
+- [DNY Sales Call QA Agent](dny-sales-call-qa-agent.md) — project goals, source docs, stack constraints, open questions
+- [Test one before bulk](test-one-before-bulk.md) — run a single item and show it before any batch that spends external credits
+- [Sidebar groups](sidebar-groups.md) — only make the sidebar changes Tarique names; sidebar now grouped by folder
