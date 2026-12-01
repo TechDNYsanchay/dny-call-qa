@@ -1,0 +1,3 @@
+-- Placeholder: migration 20261201100100 (action_item_sections_backfill) belongs to Call to Action (repo dny-call-to-action, schema public),
+-- which shares this Supabase project. It is applied from that repo; this empty file only lets
+-- `supabase db push` here see the shared migration history. Nothing to run.
